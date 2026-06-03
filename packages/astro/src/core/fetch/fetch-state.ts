@@ -235,7 +235,7 @@ export class FetchState implements AstroFetchState {
 	/** Rewrites handler instance. Lazy-initialized on first rewrite(). */
 	#rewrites: Rewrites | undefined;
 	/** Memoized Astro page partial. */
-	#astroPagePartial?: Omit<AstroGlobal, 'props' | 'self' | 'slots'>;
+	#astroPagePartial?: Omit<AstroGlobal, 'props' | 'self'>;
 	/** Memoized current locale. */
 	#currentLocale: APIContext['currentLocale'];
 	/** Memoized preferred locale. */
@@ -432,25 +432,20 @@ export class FetchState implements AstroFetchState {
 		}
 		this.#astroPagePartial ??= this.createAstroPagePartial(result, apiContext);
 		astroPagePartial = this.#astroPagePartial;
-		const astroComponentPartial = { props, self: null };
-		const Astro: Omit<AstroGlobal, 'self' | 'slots'> = Object.assign(
-			Object.create(astroPagePartial),
-			astroComponentPartial,
-		);
 
-		let _slots: AstroGlobal['slots'];
-		Object.defineProperty(Astro, 'slots', {
-			get: () => {
-				if (!_slots) {
-					_slots = new Slots(
-						result,
-						slotValues,
-						this.pipeline.logger,
-					) as unknown as AstroGlobal['slots'];
-				}
-				return _slots;
-			},
-		});
+		// Create the Astro object with the page partial as prototype.
+		// Component-level properties (props, self) are set directly.
+		// `Astro.slots` is handled by a lazy getter on the page partial
+		// prototype — see createAstroPagePartial(). This avoids the
+		// per-instance Object.defineProperty() call. The getter reads
+		// _slotResult / _slotValues / _slotLogger from `this` (the
+		// component-level Astro object).
+		const Astro: any = Object.create(astroPagePartial);
+		Astro.props = props;
+		Astro.self = null;
+		Astro._slotResult = result;
+		Astro._slotValues = slotValues;
+		Astro._slotLogger = this.pipeline.logger;
 
 		return Astro as AstroGlobal;
 	}
@@ -461,7 +456,7 @@ export class FetchState implements AstroFetchState {
 	createAstroPagePartial(
 		result: SSRResult,
 		apiContext: ActionAPIContext,
-	): Omit<AstroGlobal, 'props' | 'self' | 'slots'> {
+	): Omit<AstroGlobal, 'props' | 'self'> {
 		const state = this;
 		const { cookies, locals, params, pipeline, url } = this;
 		const { response } = result;
@@ -485,6 +480,21 @@ export class FetchState implements AstroFetchState {
 			routePattern: this.routeData!.route,
 			isPrerendered: this.routeData!.prerender,
 			cookies,
+			// Lazy `Astro.slots` getter — lives on the page-level prototype so it
+			// is defined once per request instead of once per component render.
+			// Each component-level Astro object stores _slotResult, _slotValues,
+			// and _slotLogger as plain properties (set in createAstro). On first
+			// access the getter creates a Slots instance and caches it directly on
+			// the component object, shadowing this prototype getter.
+			get slots(): AstroGlobal['slots'] {
+				const s = new Slots(
+					(this as any)._slotResult,
+					(this as any)._slotValues,
+					(this as any)._slotLogger,
+				) as unknown as AstroGlobal['slots'];
+				Object.defineProperty(this, 'slots', { value: s, writable: false });
+				return s;
+			},
 			get clientAddress() {
 				return state.getClientAddress();
 			},
@@ -532,7 +542,7 @@ export class FetchState implements AstroFetchState {
 
 		this.defineProviderGetters(partial);
 
-		return partial as Omit<AstroGlobal, 'props' | 'self' | 'slots'>;
+		return partial as Omit<AstroGlobal, 'props' | 'self'>;
 	}
 
 	getClientAddress(): string {

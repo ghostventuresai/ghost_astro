@@ -16,20 +16,9 @@ export class RenderTemplateResult {
 	constructor(htmlParts: TemplateStringsArray, expressions: unknown[]) {
 		this.htmlParts = htmlParts;
 		this.error = undefined;
-		this.expressions = expressions.map((expression) => {
-			// Wrap Promise expressions so we can catch errors
-			// There can only be 1 error that we rethrow from an Astro component,
-			// so this keeps track of whether or not we have already done so.
-			if (isPromise(expression)) {
-				return Promise.resolve(expression).catch((err) => {
-					if (!this.error) {
-						this.error = err;
-						throw err;
-					}
-				});
-			}
-			return expression;
-		});
+		// Store the raw expressions array — avoid allocating a new array via
+		// .map() on every call.  Promise-wrapping is deferred to render().
+		this.expressions = expressions as any[];
 	}
 
 	render(destination: RenderDestination): void | Promise<void> {
@@ -52,9 +41,20 @@ export class RenderTemplateResult {
 			// expressions[i] doesn't exist for the last htmlPart
 			if (i >= expressions.length) break;
 
-			const exp = expressions[i];
+			let exp = expressions[i];
 			// Skip render if falsy, except the number 0
 			if (!(exp || exp === 0)) continue;
+
+			// Lazily wrap promises for error dedup
+			if (isPromise(exp)) {
+				exp = Promise.resolve(exp).catch((err) => {
+					if (!this.error) {
+						this.error = err;
+						throw err;
+					}
+				});
+				expressions[i] = exp;
+			}
 
 			const result = renderChild(destination, exp);
 
@@ -65,7 +65,16 @@ export class RenderTemplateResult {
 				const remaining = expressions.length - startIdx;
 				const flushers = new Array(remaining);
 				for (let j = 0; j < remaining; j++) {
-					const rExp = expressions[startIdx + j];
+					let rExp = expressions[startIdx + j];
+					if (isPromise(rExp)) {
+						rExp = Promise.resolve(rExp).catch((err) => {
+							if (!this.error) {
+								this.error = err;
+								throw err;
+							}
+						});
+						expressions[startIdx + j] = rExp;
+					}
 					flushers[j] = createBufferedRenderer(destination, (bufferDestination) => {
 						if (rExp || rExp === 0) {
 							return renderChild(bufferDestination, rExp);

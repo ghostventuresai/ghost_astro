@@ -56,6 +56,13 @@ function stringifyChunk(
 	result: SSRResult,
 	chunk: string | HTMLString | SlotString | RenderInstruction,
 ): string {
+	// Fast path: plain string primitives are the most common chunk type
+	// (text expressions like escapeHTML output).  `typeof` is a single
+	// type-tag comparison — much cheaper than the symbol/instanceof checks
+	// below.  HTMLString and SlotString are objects, not primitives, so
+	// they correctly fall through.
+	if (typeof chunk === 'string') return chunk;
+
 	if (isRenderInstruction(chunk)) {
 		const instruction = chunk;
 		switch (instruction.type) {
@@ -146,19 +153,19 @@ function stringifyChunk(
 		}
 	} else if (chunk instanceof Response) {
 		return '';
-	} else if (isSlotString(chunk as string)) {
+	} else if (isSlotString(chunk as unknown as string)) {
 		let out = '';
-		const c = chunk as SlotString;
+		const c = chunk as unknown as SlotString;
 		if (c.instructions) {
 			for (const instr of c.instructions) {
 				out += stringifyChunk(result, instr);
 			}
 		}
-		out += chunk.toString();
+		out += (chunk as unknown as SlotString).toString();
 		return out;
 	}
 
-	return chunk.toString();
+	return (chunk as unknown as HTMLString).toString();
 }
 
 export function chunkToString(result: SSRResult, chunk: Exclude<RenderDestinationChunk, Response>) {
@@ -189,6 +196,9 @@ export function chunkToByteArrayOrString(
 	if (ArrayBuffer.isView(chunk)) {
 		return chunk as Uint8Array;
 	} else {
+		// stringifyChunk may return an HTMLString (from markHTMLString in render
+		// instructions).  Call .toString() to ensure a primitive string so the
+		// streaming merge loop can correctly identify string vs Uint8Array entries.
 		return stringifyChunk(result, chunk).toString();
 	}
 }
