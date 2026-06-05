@@ -30,13 +30,19 @@
     "@astrojs/markdown-remark": "7.0.1",
     "@astrojs/telemetry": "3.3.0",
     "@astrojs/underscore-redirects": "1.0.2",
-    "@astrojs/upgrade": "0.7.1"
+    "@astrojs/upgrade": "0.7.1",
+    "@astrojs/markdown-satteri": "0.2.2"
   },
   "changesets": [
     "common-pears-drive",
+    "experimental-background-dev",
     "fix-dev-port-vite-restart",
     "goofy-tigers-like",
     "rusty-compilers-only",
-    "two-eels-live"
+    "satteri-prism",
+    "silly-spoons-write",
+    "two-eels-live",
+    "update-vite-plugin-svelte-v7",
+    "wacky-bugs-act"
   ]
 }
