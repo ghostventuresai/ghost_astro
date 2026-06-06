@@ -32,7 +32,12 @@ export default function standalone(
 	const server = createServer(handler, host, port);
 	server.server.listen(port, host);
 	if (process.env.ASTRO_NODE_LOGGING !== 'disabled') {
-		logListeningOn(app.adapterLogger, server.server, host);
+		// Resolve the user-configured logger before logging the startup message.
+		// getLogger() resolves before the OS finishes binding the port (and emitting
+		// 'listening'), so logListeningOn's once('listening') handler is registered
+		// in time. standalone() stays synchronous so callers receive the server object
+		// immediately, as they did before.
+		app.pipeline.getLogger().then(() => logListeningOn(app.adapterLogger, server.server, host));
 	}
 	server.server.on('close', () => {
 		app.logger.close();
